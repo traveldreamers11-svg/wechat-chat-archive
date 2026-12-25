@@ -16,7 +16,7 @@ if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }
     return subprocess.check_output(["powershell.exe","-NoProfile","-STA","-Command",dialog],encoding="utf-8").strip()
 
 if __name__ == "__main__":
-    source = select()
+    source = sys.argv[1] if len(sys.argv) > 1 else select()
     if source:
         from importlib.metadata import version, PackageNotFoundError
         requirements = {"faster-whisper":"1.2.1", "silk-python":"0.2.9", "av":"16.0.1", "opencc-python-reimplemented":"0.1.7"}
@@ -27,7 +27,9 @@ if __name__ == "__main__":
         if not ready:
             subprocess.check_call([sys.executable,"-m","pip","install",*[name+"=="+pin for name,pin in requirements.items()]])
         args = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("archive.py")), source]
-        if not Path(source).with_name("media-manifest.json").exists():
+        if len(sys.argv) > 2:
+            args.append(sys.argv[2])
+        elif len(sys.argv) == 1 and not Path(source).with_name("media-manifest.json").exists():
             manifest = select(manifest=True)
             if manifest:
                 args.append(manifest)

@@ -8,3 +8,7 @@
 !/viewer.html
 !/ocr.ps1
 
+!/weflow/
+!/weflow/**
+!/prepare-weflow.ps1
+!/embedded.cmd
