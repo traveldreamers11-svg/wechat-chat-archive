@@ -1,0 +1,9 @@
+*
+!/.gitignore
+!/README.md
+!/??.cmd
+!/archive.py
+!/insights.py
+!/picker.py
+!/viewer.html
+!/ocr.ps1

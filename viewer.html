@@ -1,0 +1,21 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>微信聊天归档</title>
+<style>*{box-sizing:border-box}body{margin:24px auto;max-width:900px;padding:0 16px;background:#f5f6f3;color:#20372e;font:16px/1.6 "Microsoft YaHei",sans-serif}header,article{background:white;padding:16px;border-radius:10px;margin-bottom:12px}header{display:flex;gap:10px;flex-wrap:wrap}label{display:grid;font-size:14px}input,button{font:inherit;padding:5px}small{color:#53675c}article div,p{white-space:pre-wrap;overflow-wrap:anywhere}img{display:block;max-width:100%;max-height:400px}audio{max-width:100%}a{color:#12664b}p{margin:.3em 0}</style><h1>微信聊天归档</h1><p><a href="信息清单.html">打开招聘、需求、简历和其他信息清单</a></p>
+<header><label>发送人<input id="sender" type="search" placeholder="昵称或微信账号"></label><label>关键词<input id="key" type="search" placeholder="消息、链接或转写"></label><label>开始时间<input id="start" type="datetime-local"></label><label>结束时间<input id="end" type="datetime-local"></label></header><p id="count" aria-live="polite"></p><main></main><button id="more">显示更多</button>
+<script id="data" type="application/json">/*MESSAGES*/</script><script>
+const records=JSON.parse(document.querySelector('#data').textContent);
+const field=id=>document.getElementById(id);
+let matches=[],visible=0;
+function element(parent,tag,text){const el=document.createElement(tag);if(text)el.textContent=text;parent.append(el);return el}
+function link(parent,url){const a=element(parent,'a',url);a.href=url;a.target='_blank';a.rel='noreferrer noopener'}
+function render(){const list=document.querySelector('main');for(const r of matches.slice(visible,visible+100)){
+ const card=element(list,'article');element(card,'strong',r.name);element(card,'small','　'+r.sender+'　'+r.time.replace('T',' '));
+ const body=element(card,'div');for(const part of r.body.split(/(https?:\/\/[^\s<>"，。]+)/ig)){if(/^https?:\/\//i.test(part))link(body,part);else body.append(part)}
+ for(const u of r.links)link(element(card,'div'),u);
+ for(const part of r.parts){if(part.file){const media=element(card,part.kind);media.src=part.file;if(part.kind==='audio'){media.controls=true;media.preload='none'}else{media.loading='lazy';media.alt='聊天图片'}}
+ if(part.note)element(card,'p',(part.kind==='audio'?'语音转写 · ':'')+part.note)}
+ }visible=Math.min(visible+100,matches.length);field('more').hidden=visible>=matches.length}
+function filter(){const who=field('sender').value.trim().toLowerCase(),q=field('key').value.trim().toLowerCase(),a=field('start').value,b=field('end').value;
+ matches=records.filter(r=>(r.name+' '+r.sender).toLowerCase().includes(who)&&[r.body,r.note,...r.links].join(' ').toLowerCase().includes(q)&&(!a||r.time>=a)&&(!b||(r.time&&r.time<=b+':59')));
+ visible=0;document.querySelector('main').replaceChildren();field('count').textContent=matches.length+' / '+records.length+' 条消息';render()}
+document.querySelectorAll('input').forEach(x=>x.oninput=filter);field('more').onclick=render;filter()
+</script></html>
