@@ -11,6 +11,7 @@ import sqlite3
 import tempfile
 import unicodedata
 import base64
+import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -55,22 +56,134 @@ class DecryptedAccount:
     workspace: Path
 
 
-def default_wechat_root() -> Path:
+WINDOWS_STORAGE_CONFIG = "51a1fffea11325a1e4104c6b3de47af7.ini"
+
+
+def _windows_documents_dirs() -> list[Path]:
+    home = Path.home()
+    found = [home / "Documents"]
+    if os.environ.get("OneDrive"):
+        found.append(Path(os.environ["OneDrive"]) / "Documents")
+    found.append(home / "OneDrive" / "Documents")
+    if sys.platform == "win32":
+        try:
+            import winreg
+            for key_name in ("User Shell Folders", "Shell Folders"):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                        r"Software\Microsoft\Windows\CurrentVersion\Explorer" + "\\" + key_name) as key:
+                        value, _kind = winreg.QueryValueEx(key, "Personal")
+                        found.insert(0, Path(os.path.expandvars(str(value))))
+                except OSError:
+                    pass
+        except ImportError:
+            pass
+    output: list[Path] = []
+    seen: set[str] = set()
+    for path in found:
+        key = os.path.normcase(os.path.normpath(str(path)))
+        if key not in seen:
+            seen.add(key)
+            output.append(path)
+    return output
+
+
+def _roots_from_config_value(value: str, documents: list[Path]) -> list[Path]:
+    value = value.strip().strip('"').strip()
+    if not value:
+        return []
+    token = re.fullmatch(r"mydocument(?::\d*)?", value, re.I)
+    if token:
+        return [directory / "xwechat_files" for directory in documents]
+    try:
+        base = Path(os.path.expandvars(value)).expanduser()
+    except (OSError, ValueError):
+        return []
+    if not base.is_absolute():
+        return []
+    roots = [base]
+    if base.name.lower() != "xwechat_files":
+        roots.insert(0, base / "xwechat_files")
+    return roots
+
+
+def _configured_wechat_roots(documents: list[Path]) -> tuple[list[Path], str]:
+    appdata = os.environ.get("APPDATA")
+    if not appdata:
+        return [], ""
+    config = Path(appdata) / "Tencent" / "xwechat" / "config" / WINDOWS_STORAGE_CONFIG
+    try:
+        raw = config.read_bytes()
+    except OSError:
+        return [], ""
+    if len(raw) > 8192:
+        return [], ""
+    try:
+        if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+            value = raw.decode("utf-16")
+        else:
+            value = raw.decode("utf-8-sig")
+    except UnicodeError:
+        return [], ""
+    return _roots_from_config_value(value, documents), value.strip()
+
+
+def wechat_data_root_candidates() -> tuple[list[Path], str]:
+    r"""Return candidate data roots in priority order plus the raw WeChat config value.
+
+    Weixin can move xwechat_files away from Documents and remembers it in
+    %APPDATA%\Tencent\xwechat\config\<fixed MD5 filename>.ini.  OneDrive Known
+    Folder Move can also redirect Documents, so consult the Windows known
+    folder before falling back to %USERPROFILE%\Documents.
+    """
     override = os.environ.get("WECHAT_NATIVE_ROOT")
     if override:
-        return Path(override).expanduser()
-    return Path.home() / "Documents" / "xwechat_files"
+        return [Path(override).expanduser()], "WECHAT_NATIVE_ROOT"
+    documents = _windows_documents_dirs()
+    configured, raw_value = _configured_wechat_roots(documents)
+    home = Path.home()
+    candidates = configured + [directory / "xwechat_files" for directory in documents]
+    candidates += [home / "xwechat_files", home / "Documents" / "xwechat_files"]
+    output: list[Path] = []
+    seen: set[str] = set()
+    for path in candidates:
+        key = os.path.normcase(os.path.normpath(str(path)))
+        if key not in seen:
+            seen.add(key)
+            output.append(path)
+    return output, raw_value
+
+
+def default_wechat_root() -> Path:
+    candidates, _configured = wechat_data_root_candidates()
+    for candidate in candidates:
+        if candidate.is_dir():
+            return candidate
+    return candidates[0]
 
 
 def discover_accounts(root: Path | None = None) -> list[NativeAccount]:
-    root = Path(root) if root else default_wechat_root()
     accounts: list[NativeAccount] = []
-    if not root.is_dir():
-        return accounts
-    for candidate in sorted(root.iterdir(), key=lambda p: p.name.casefold()):
-        db_dir = candidate / "db_storage"
-        if candidate.is_dir() and (db_dir / "message").is_dir() and (db_dir / "contact").is_dir():
-            accounts.append(NativeAccount(candidate.name, candidate, db_dir))
+    if root:
+        raw_root = Path(root)
+        roots = [raw_root] if raw_root.name.lower() == "xwechat_files" else [raw_root / "xwechat_files", raw_root]
+    else:
+        roots = wechat_data_root_candidates()[0]
+    seen: set[str] = set()
+    for base in roots:
+        if not base.is_dir():
+            continue
+        try:
+            entries = sorted(base.iterdir(), key=lambda path: path.name.casefold())
+        except OSError:
+            continue
+        for candidate in entries:
+            db_dir = candidate / "db_storage"
+            if candidate.is_dir() and (db_dir / "message").is_dir() and (db_dir / "contact").is_dir():
+                key = os.path.normcase(os.path.realpath(candidate))
+                if key not in seen:
+                    seen.add(key)
+                    accounts.append(NativeAccount(candidate.name, candidate, db_dir))
     return accounts
 
 
@@ -95,7 +208,15 @@ def unlock_library(root: Path | None = None, *, progress: Callable[[str], None] 
     resolved = Path(root) if root else default_wechat_root()
     accounts = discover_accounts(resolved)
     if not accounts:
-        raise NativeExportError("未找到微信数据目录。请先登录电脑微信，或设置 WECHAT_NATIVE_ROOT。")
+        candidates, configured = wechat_data_root_candidates()
+        checked = "；".join(str(path) for path in candidates[:6])
+        if configured == "WECHAT_NATIVE_ROOT":
+            hint = "当前由环境变量 WECHAT_NATIVE_ROOT 覆盖，请确认它指向含账号子目录的 xwechat_files 或其父目录。"
+        else:
+            hint = f"微信迁移配置指向：{configured}。" if configured else "未读到微信迁移配置。"
+        raise NativeExportError(
+            "未找到微信4.x账号数据库（需要账号目录下的 db_storage/message 和 db_storage/contact）。"
+            f"已检查：{checked}。{hint}请先登录电脑微信并确认文件保存位置；若使用自定义目录，可设置环境变量 WECHAT_NATIVE_ROOT 指向 xwechat_files 或其父目录。")
     pages: dict[bytes, bytes] = {}
     account_pages: dict[str, dict[bytes, bytes]] = {}
     for account in accounts:

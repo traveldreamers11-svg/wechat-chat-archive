@@ -13,7 +13,7 @@ Windows 界面采用 Electron、React、TypeScript，复用 WeFlow-Lite v1.2.1 �
 ## 独立直读本机微信
 
 1. 登录电脑微信并保持运行。首次从源码运行请先准备 Python 3.12 x64、`zstandard` 与构建脚本列出的依赖；若只是开发调试，先运行 `npm --prefix weflow run studio:build`，再按下方说明启动 `studio:start`。
-2. 打开助手先读取 `%APPDATA%\ChatExportStudio\native-catalog\account-*.dpapi`（会话/预览/头像）及 `keys-*.dpapi`（数据库密钥，单独 DPAPI 加密），若有缓存立即显示。要更新时选择「本机微信」手动点「读取微信会话/重新读取本机微信」。助手枚举 `%USERPROFILE%\Documents\xwechat_files`（可用 `WECHAT_NATIVE_ROOT` 指向自定义数据根目录），从 `Weixin.exe` 可读内存识别 WCDB 配置对象并用数据库首页 HMAC-SHA512 验证密钥；成功读取后仅把通过验证的数据库密钥写入离线密钥缓存。密钥从不出现在日志、目录缓存或导出目录。
+2. 打开助手先读取 `%APPDATA%\ChatExportStudio\native-catalog\account-*.dpapi`（会话/预览/头像）及 `keys-*.dpapi`（数据库密钥，单独 DPAPI 加密），若有缓存立即显示。要更新时选择「本机微信」手动点「读取微信会话/重新读取本机微信」。助手先读微信 `%APPDATA%\Tencent\xwechat\config\51a1fffea11325a1e4104c6b3de47af7.ini` 的文件保存位置，再检查 Windows 已知「文档」目录（兼容 OneDrive 重定向）、`%USERPROFILE%\Documents\xwechat_files`、`%USERPROFILE%\xwechat_files`；`WECHAT_NATIVE_ROOT` 可指向 `xwechat_files` 或其父目录。确认账号目录下存在 `db_storage\message` 与 `db_storage\contact` 后，从 `Weixin.exe` 可读内存识别 WCDB 配置对象并用数据库首页 HMAC-SHA512 验证密钥；成功后仅写入通过验证的数据库密钥缓存。密钥从不出现在日志、目录缓存或导出目录。
 3. 对已验证的数据库逐页校验 HMAC、解密 AES-256-CBC，并把当前 WAL 世代中到最后一个提交边界为止的页面叠加到快照。只处理临时副本；不打开微信原库写入，也不修改微信进程。首次保存离线密钥必须在当前微信中成功登录读取一次；之后该账号可离线导出。数据库重建（salt 改变）会使旧离线密钥自动失效，此时重新登录读取即可。
 4. 点击会话会选中并弹出最近 30 条消息预览，可滚动查看发送人、时间和正文；预览只在本机，完整内容仍按所选格式导出。头像由解密后的 `head_image.head_image` 读取并转为内嵌 data URI，缺失时显示姓名首字。勾选单聊、群聊或公众号会话，选择格式；消息日期按本机时区处理，分组里的发送者前缀会被去除并按 `Name2Id` 还原姓名。
 5. 图片消息会经 `message_resource.db` 的 `packed_info` 映射到本地 `.dat`，V1/V2 使用 AES-ECB + 尾部 XOR 解码。V2 图片 AES 密钥独立于数据库密钥；只有微信进程当前仍保留它时才可自动获取，否则图片以 `[图片]` 占位并报告未导出数量。

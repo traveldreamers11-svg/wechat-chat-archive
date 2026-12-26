@@ -2,7 +2,9 @@ import sqlite3
 import struct
 import tempfile
 import unittest
+import os
 from pathlib import Path
+from unittest.mock import patch
 
 import native_wechat.exporter as exporter
 from native_wechat.incremental import (_update_conversation, connect_archive, render_persistent_archive,
@@ -108,6 +110,44 @@ class NativeIdTests(unittest.TestCase):
         self.assertEqual(exporter._safe_folder_name("  名称<>:?  "), "名称____")
         self.assertEqual(exporter._safe_folder_name("CON"), "聊天记录")
         self.assertEqual(exporter._safe_folder_name("..."), "聊天记录")
+
+
+class WindowsPathDiscoveryTests(unittest.TestCase):
+    def test_mydocument_token_and_custom_location(self):
+        documents = [Path(r"C:\Users\demo\OneDrive\Documents")]
+        self.assertEqual(exporter._roots_from_config_value("MyDocument:", documents),
+                         [documents[0] / "xwechat_files"])
+        self.assertEqual(exporter._roots_from_config_value(r"D:\WeChatData", documents),
+                         [Path(r"D:\WeChatData\xwechat_files"), Path(r"D:\WeChatData")])
+        already = [Path(r"D:\xwechat_files")]
+        self.assertEqual(exporter._roots_from_config_value(r"D:\xwechat_files", documents), already)
+        self.assertEqual(exporter._roots_from_config_value("relative\\path", documents), [])
+
+    def test_config_ini_is_read_and_candidate_has_priority(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_dir = root / "Tencent" / "xwechat" / "config"
+            config_dir.mkdir(parents=True)
+            (config_dir / exporter.WINDOWS_STORAGE_CONFIG).write_bytes(b"MyDocument:")
+            env = {key: value for key, value in os.environ.items() if key != "WECHAT_NATIVE_ROOT"}
+            env["APPDATA"] = str(root)
+            with patch.dict(os.environ, env, clear=True):
+                candidates, raw = exporter.wechat_data_root_candidates()
+            self.assertEqual(raw, "MyDocument:")
+            self.assertTrue(all(path.name.lower() == "xwechat_files" for path in candidates[:2]))
+            self.assertTrue(any(path == Path.home() / "xwechat_files" for path in candidates))
+
+    def test_discover_accounts_accepts_root_or_parent_xwechat_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            parent = root / "custom-data"
+            actual = parent / "xwechat_files"
+            account = actual / "wxid_fixture_abcd"
+            (account / "db_storage" / "message").mkdir(parents=True)
+            (account / "db_storage" / "contact").mkdir(parents=True)
+            self.assertEqual([a.data_dir for a in exporter.discover_accounts(actual)], [account])
+            self.assertEqual([a.data_dir for a in exporter.discover_accounts(parent)], [account])
+            self.assertEqual(exporter.discover_accounts(root / "missing"), [])
 
 
 class IncrementalArchiveTests(unittest.TestCase):
