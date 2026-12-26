@@ -27,6 +27,7 @@ time { margin-left:auto }
 img,video,audio { display:block; max-width:100%; max-height:420px; margin:12px 0; border-radius:12px }
 a { color:#056849; text-underline-offset:3px }
 .note { padding:10px 14px; background:#eff7f2; border-radius:12px; font-size:14px }
+.conversation-tag { padding:2px 8px; border-radius:999px; background:#e5f2ed; color:#075f47; font-weight:600 }
 blockquote, details { margin:12px 0; padding:10px 14px; border-left:3px solid #91c7b3;
   color:#364e47; background:#f2f6f5; border-radius:0 10px 10px 0; font-size:14px }
 summary { cursor:pointer }
@@ -70,6 +71,7 @@ function render() {
     by.className = 'by'
     element(by, 'strong', r.name)
     if (r.sender !== r.name) element(by, 'small', r.sender)
+    if (r.conversation) { const tag = element(by, 'small', r.conversation); tag.className = 'conversation-tag' }
     element(by, 'time', r.time.replace('T', ' ') || '未提供时间')
     if (r.reply_id) {
       const source = byId.get(r.reply_id)
@@ -120,8 +122,8 @@ function filter() {
   const who = field('sender').value.trim().toLowerCase()
   const query = field('key').value.trim().toLowerCase()
   const from = field('start').value, to = field('end').value
-  matches = records.filter(r => (!who || (r.name + ' ' + r.sender).toLowerCase().includes(who)) &&
-    (!query || [r.body, r.note, ...r.links, ...r.parts.map(p => p.name),
+  matches = records.filter(r => (!who || [r.name, r.sender, r.conversation || ''].join(' ').toLowerCase().includes(who)) &&
+    (!query || [r.conversation || '', r.body, r.note, ...r.links, ...r.parts.map(p => p.name),
       ...r.forwarded.map(m => m.accountName + ' ' + m.content)].join(' ').toLowerCase().includes(query)) &&
     (!from || r.time >= from) && (!to || r.time && r.time <= to + ':59'))
   visible = 0

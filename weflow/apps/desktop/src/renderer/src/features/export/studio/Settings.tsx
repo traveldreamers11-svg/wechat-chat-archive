@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { CalendarDays, ChevronDown, FolderOpen, SlidersHorizontal } from 'lucide-react'
-import { MORE_FORMATS, LOCAL_FORMATS, gatewayFormat, type Format, type Info, type Scope } from '../../../../../shared/studio'
+import { MORE_FORMATS, LOCAL_FORMATS, type Format, type Info, type Scope } from '../../../../../shared/studio'
 import {
   EXPORT_RANGE_PRESETS, EXPORT_MEDIA_KIND_LABELS, EXPORT_MEDIA_KIND_ORDER, exportRangePresetStart, type ExportRangePreset
 } from '../export-center-model'
@@ -18,7 +18,7 @@ export const formatName = (id: Format) => mainFormats.find(f => f.id === id)?.ti
   MORE_FORMATS.find(f => f.id === id)?.name || id
 
 export function isOffered(source: Scope['source'], format: Format, info: Info) {
-  return source === 'local' ? LOCAL_FORMATS.includes(format) : !info.connected || info.formats.includes(gatewayFormat(format))
+  return (source === 'local' || source === 'native') && LOCAL_FORMATS.includes(format)
 }
 
 export function rangeLimits(range: Range) {
@@ -74,11 +74,10 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
     media: next, transcribe: scope.transcribe && next.includes('voice'), ocr: scope.ocr && next.includes('image')
   })
   const more = MORE_FORMATS.filter(item => supported(item.id))
+  const incremental = scope.source === 'native' && scope.incremental !== false
   const extra = more.find(item => item.id === scope.format)
   const formats = extra ? [...mainFormats.slice(0, 3), {
-    id: extra.id, title: { 'csv': 'CSV', 'markdown': 'MD', 'native-html': 'HTML', 'chatlab-json': 'ChatLab',
-      'chatlab-jsonl': 'JSONL', 'weclone': 'WeClone', 'sql': 'SQL' }[extra.id as 'csv'] || extra.name,
-    detail: extra.id === 'native-html' ? 'WeFlow 原版' : extra.id === 'chatlab-jsonl' ? 'ChatLab 逐行' : extra.name
+    id: extra.id, title: extra.id === 'csv' ? 'CSV' : 'MD', detail: extra.name
   }] : mainFormats
   const extrasCount = [scope.insights, scope.transcribe, scope.ocr, scope.articles].filter(Boolean).length
   const custom = range.preset === 'custom'
@@ -91,15 +90,29 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
       </button>
     </div>
     <div className="settings-body">
+      {scope.source === 'native' && <div className="setting incremental">
+        <div className="split section-title">
+          <h3>写入方式</h3>
+          <label className="setting-toggle">
+            <input type="checkbox" role="switch" aria-label="增量同步" checked={incremental}
+              onChange={event => change({ incremental: event.target.checked })}/>
+            {incremental ? '增量同步' : '独立快照'}
+          </label>
+        </div>
+        <p className="fineprint">{incremental
+          ? '推荐且默认开启。在「保存位置\\微信增量归档」维护同一个 SQLite 仓库，并原位更新同一个输出文件；重复同步只补新增和变化消息。'
+          : '关闭后每次导出会新建时间目录和独立文件，可继续使用图片等媒体附件选项。'}</p>
+      </div>}
       <div className="setting range">
         <div className="split section-title">
           <h3>时间范围</h3>
+          {incremental && <span className="source-note">增量模式始终补全所选会话历史</span>}
           {noDate && range.preset !== 'all' && !custom && <span className="source-note">无时间的消息将被跳过</span>}
           {custom && <button className="minor" onClick={() => setModal('dates')}>{label}</button>}
         </div>
         <div className="segments presets" role="group" aria-label="时间范围">
           {EXPORT_RANGE_PRESETS.map(item =>
-            <button key={item.id} aria-pressed={item.id === range.preset} onClick={() => {
+            <button key={item.id} disabled={incremental} aria-pressed={item.id === range.preset} onClick={() => {
               if (item.id === 'custom') setModal('dates')
               else setRange({ ...range, preset: item.id })
             }}>{item.id === 'custom' && <CalendarDays size={16}/>}{item.label}</button>)}
@@ -124,7 +137,7 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
       <div className="setting">
         <div className="split section-title">
           <h3>媒体附件</h3>
-          {textOnly ? <span className="source-note">纯文字会话不含附件</span> : <button className="minor" onClick={() => setMedia(all ? [] : [...EXPORT_MEDIA_KIND_ORDER])}>{all ? '清空附件' : '全选附件'}</button>}
+          {textOnly ? <span className="source-note">{incremental ? '增量模式先维护文字与占位' : '纯文字会话不含附件'}</span> : <button className="minor" onClick={() => setMedia(all ? [] : [...EXPORT_MEDIA_KIND_ORDER])}>{all ? '清空附件' : '全选附件'}</button>}
         </div>
         <div className="media-grid" role="group" aria-label="媒体附件">
           {EXPORT_MEDIA_KIND_ORDER.map(kind => {
@@ -154,7 +167,7 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
           <button key={item.id} className="key option" aria-pressed={item.id === scope.format}
             onClick={() => toggleFormat(item.id)}>{item.name}<CheckDot checked={item.id === scope.format}/></button>)}
       </div>
-      <p className="fineprint">{scope.source === 'local' ? '本地导入支持 HTML、Excel、TXT、JSON、CSV 和 Markdown。' :
+      <p className="fineprint">{scope.source === 'local' || scope.source === 'native' ? '本机处理支持 HTML、Excel、TXT、JSON、CSV 和 Markdown。' :
         '可选格式根据连接的 WeFlow 版本调整。信息清单仅适用于可搜索网页。'}</p>
     </Modal>}
   </section>

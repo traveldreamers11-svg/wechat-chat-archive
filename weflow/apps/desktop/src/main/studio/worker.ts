@@ -74,6 +74,14 @@ export class LocalLibrary {
   worker: Worker
   constructor(worker: Worker) { this.worker = worker }
 
+  nativeLibrary(cacheDir?: string): Promise<Library> {
+    return invoke<Library>(this.worker, { action: 'native-library', cacheDir })
+  }
+
+  nativeCached(cacheDir: string): Promise<Library> {
+    return invoke<Library>(this.worker, { action: 'native-cached', cacheDir })
+  }
+
   list(warnings: string[] = []): Library {
     return { items: [...this.files.values()].map(file => file.session), warnings }
   }

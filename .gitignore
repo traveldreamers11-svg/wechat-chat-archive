@@ -19,6 +19,10 @@
 !/build-windows.ps1
 !/build-macos.command
 !/requirements-worker.txt
+!/native_wechat/
+!/native_wechat/**
+/native_wechat/__pycache__/
+*.py[cod]
 !/weflow/
 !/weflow/**
 weflow/apps/desktop/out-studio/

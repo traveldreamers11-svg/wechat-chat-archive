@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type DragEvent } from '
 import { createRoot } from 'react-dom/client'
 import { CircleAlert, CircleHelp, FilePlus2, History as HistoryIcon, Moon, Sun, X } from 'lucide-react'
 import { LOCAL_FORMATS, MORE_FORMATS, type Info, type JobProgress, type Library, type Receipt, type Scope, type Source } from '../../../../../shared/studio'
-import { api, Connect } from './controls'
+import { api } from './controls'
 import { Sessions } from './Sessions'
 import { isOffered, rangeLimits, Settings, type Range } from './Settings'
 import { Footer, Help, History } from './Results'
@@ -14,8 +14,8 @@ const initial: Info = { platform: '', canLaunch: false, connected: false, ocr: f
 const empty = (): Library => ({ items: [], warnings: [] })
 const message = (error: unknown) => error instanceof Error ? error.message : '操作未完成，请重试。'
 const defaults: Scope = {
-  source: 'weflow', ids: [], format: 'html', media: ['image'],
-  transcribe: false, insights: false, articles: false, ocr: false
+  source: 'native', ids: [], format: 'html', media: ['image'],
+  transcribe: false, insights: false, articles: false, ocr: false, incremental: true
 }
 
 function illuminate(event: PointerEvent<HTMLElement>) {
@@ -30,14 +30,14 @@ function illuminate(event: PointerEvent<HTMLElement>) {
 function App() {
   const [info, setInfo] = useState(initial)
   const [dark, setDark] = useState(() => localStorage.getItem('theme') === 'dark')
-  const [libraries, setLibraries] = useState({ local: empty(), weflow: empty() })
-  const [selection, setSelection] = useState<Record<Source, string[]>>({ weflow: [], local: [] })
+  const [libraries, setLibraries] = useState<Record<Source, Library>>({ native: empty(), local: empty() })
+  const [selection, setSelection] = useState<Record<Source, string[]>>({ native: [], local: [] })
   const [settings, setSettings] = useState(defaults)
   const source = settings.source
   const selected = selection[source]
   const library = libraries[source]
   const [range, setRange] = useState<Range>({ preset: 'all', start: '', end: '' })
-  const [modal, setModal] = useState<'connect' | 'history' | 'help' | null>(null)
+  const [modal, setModal] = useState<'history' | 'help' | null>(null)
   const [notice, setNotice] = useState('')
   const [progress, setProgress] = useState<JobProgress | null>(null)
   const [records, setRecords] = useState<Receipt[]>([])
@@ -51,7 +51,8 @@ function App() {
   const mac = info.platform === 'darwin'
   const close = () => setModal(null)
   const selectedIds = new Set(selected)
-  const textOnly = source === 'local' && selected.length > 0 && library.items.every(item => !selectedIds.has(item.id) || item.textOnly)
+  const incremental = source === 'native' && settings.incremental !== false
+  const textOnly = incremental || (source === 'local' && selected.length > 0 && library.items.every(item => !selectedIds.has(item.id) || item.textOnly))
   const noDate = source === 'local' && library.items.some(item => selectedIds.has(item.id) && item.missingDates)
   const scope: Scope = { ...settings, ids: selected, ...rangeLimits(range),
     ...(textOnly ? { media: [], ocr: false, transcribe: false } : {}) }
@@ -59,6 +60,11 @@ function App() {
   useEffect(() => {
     if (!api) { setNotice('请使用桌面应用打开导出助手。'); return }
     void api.info().then(setInfo).catch(e => setNotice(message(e)))
+    // Read-only cache restore: never scans Weixin.exe. A manual "重新读取本机微信"
+    // is the only action that refreshes account data.
+    void api.nativeCached().then(cached => {
+      if (cached.items.length) { switchSource('native'); sync('native', cached) }
+    }).catch(() => {})
     return api.onProgress(setProgress)
   }, [])
   useEffect(() => {
@@ -112,11 +118,12 @@ function App() {
       sync('local', updated, true)
     })
   }
-  function linked(updated: Library) {
-    const state = { ...info, connected: true, formats: updated.formats || [] }
-    setInfo(state)
-    switchSource('weflow', state)
-    sync('weflow', updated)
+  function loadNative() {
+    void perform(async () => {
+      const updated = await api.nativeLibrary()
+      switchSource('native')
+      sync('native', updated)
+    })
   }
   function chooseDirectory() {
     void perform(async () => {
@@ -185,15 +192,10 @@ function App() {
       </div>
     </header>
     <div className="workbench" inert={busy} aria-busy={busy}>
-      <Sessions source={source} connected={info.connected} items={library.items} busy={busy} selected={selected}
+      <Sessions source={source} accounts={library.accounts || []} items={library.items} busy={busy} selected={selected}
         onSelect={ids => { edit(); setSelection(old => ({ ...old, [source]: ids })) }} onChange={switchSource}
-        onAdd={() => source === 'weflow' ? setModal('connect') : importLocal()} onHelp={() => setModal('help')}
-        refresh={() => void perform(async () => linked(await api.refresh()))}
-        disconnect={() => void perform(async () => {
-          await api.disconnect()
-          setInfo(old => ({ ...old, connected: false, formats: [] }))
-          sync('weflow', empty())
-        })}
+        onAdd={() => source === 'native' ? loadNative() : importLocal()} onHelp={() => setModal('help')}
+        refresh={loadNative}
         remove={id => void perform(async () => sync('local', await api.remove([id])))}
         manifest={(id, clear) => void perform(async () => sync('local', await api.manifest(id, clear)))}/>
       <Settings textOnly={textOnly} noDate={noDate} scope={scope} info={info} range={range} setRange={r => { edit(); setRange(r) }} change={change}
@@ -208,8 +210,6 @@ function App() {
       <button className="minor" aria-label="关闭提示" onClick={() => setNotice('')}><X size={17}/></button>
     </aside>}
     {dragging && <div className="drop-zone"><FilePlus2 size={45}/>松开以添加 JSON、JSONL 或 TXT 聊天记录</div>}
-    {modal === 'connect' && <Connect info={info} connect={async (token, port) => linked(await api.connect(token, port))}
-      initialPort={libraries.weflow.port} close={close}/>}
     {modal === 'history' && <History records={records} close={close}/>}
     {modal === 'help' && <Help info={info} close={close}/>}
   </div>

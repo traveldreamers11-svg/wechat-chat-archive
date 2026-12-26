@@ -19,10 +19,14 @@ def error_label(error):
         return "文件已移动或被删除。"
     if isinstance(error, PermissionError):
         return "没有权限读写文件，请更换目录。"
+    if error.__class__.__name__ in ("OperationalError", "IntegrityError"):
+        return "增量归档数据库暂时被占用或无法写入，请关闭占用它的程序后重试。"
     if isinstance(error, OSError):
         return "读写失败，请检查磁盘空间与路径长度。"
     if isinstance(error, ModuleNotFoundError):
         return "缺少导出组件，请根据项目说明安装后台依赖。"
+    if isinstance(error, RuntimeError) and any('\u3400' <= char <= '\u9fff' for char in str(error)):
+        return str(error)
     if isinstance(error, ValueError):
         return str(error)
     return "请检查 ChatLab 消息文件和媒体清单。"
@@ -82,7 +86,51 @@ def convert(data):
     return dict(file=path.name, count=total_rows, issues=problems)
 
 
+def native_scope_options(config):
+    media = config["media"]
+    return ExportOptions(
+        format=config["format"], images="image" in media, emoji="emoji" in media,
+        video="video" in media, files="file" in media, voice="voice" in media,
+        transcribe=bool(config.get("transcribe")) and "voice" in media,
+        insights=bool(config.get("insights")), ocr=bool(config.get("ocr")) and sys.platform == "win32",
+        articles=bool(config.get("articles")),
+        start=local_time(config.get("startTimeUnixMs")), end=local_time(config.get("endTimeUnixMs")),
+    )
+
+
+def native_actions(data):
+    from native_wechat.exporter import export_native, native_cached, native_library
+
+    def text_progress(detail):
+        send(progress=dict(phase="request", detail=str(detail)[:180]))
+
+    def emit_progress(item):
+        # The native exporter only emits primitives; keep the worker protocol flat.
+        payload = {key: value for key, value in item.items() if isinstance(value, (str, int, float, bool))}
+        send(progress=payload)
+
+    if data["action"] == "native-library":
+        return native_library(progress=text_progress, emit=emit_progress,
+                              cache_dir=Path(data["cacheDir"]) if data.get("cacheDir") else None)
+    if data["action"] == "native-cached":
+        return native_cached(Path(data["cacheDir"]) if data.get("cacheDir") else None)
+    if data["action"] == "native-export":
+        return export_native(None, data["ids"], Path(data["out"]), native_scope_options(data["scope"]),
+                             progress=text_progress, emit=emit_progress,
+                             work_dir=Path(data["work"]) if data.get("work") else None,
+                             key_cache_dir=Path(data["cacheDir"]) if data.get("cacheDir") else None)
+    if data["action"] == "native-incremental":
+        from native_wechat.incremental import sync_incremental
+        return sync_incremental(None, data["ids"], Path(data["archiveDir"]), native_scope_options(data["scope"]),
+                                progress=text_progress, emit=emit_progress,
+                                work_dir=Path(data["work"]) if data.get("work") else None,
+                                key_cache_dir=Path(data["cacheDir"]) if data.get("cacheDir") else None)
+    raise ValueError("未知的原生操作。")
+
+
 def handle(data):
+    if data["action"] in ("native-library", "native-cached", "native-export", "native-incremental"):
+        return native_actions(data)
     if data["action"] in ("package-check", "package-restore"):
         from weflow_package import package_action
         return package_action(data)

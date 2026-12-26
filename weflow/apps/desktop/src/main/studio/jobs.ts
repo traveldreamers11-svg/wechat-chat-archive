@@ -1,79 +1,124 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises'
-import { basename, dirname, extname, join, relative } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { exportTaskFolder } from '../../renderer/src/features/export/export-center-model.ts'
 import { chatExportBaseName } from '../../shared/chat-export-files.ts'
-import { CHAT_EXPORT_OFFERED_FORMATS } from '../../shared/chat-export-formats.ts'
-import { checkScope, gatewayFormat, type Conversation, type JobProgress, type Library, type Receipt, type Scope } from '../../shared/studio.ts'
-import { isManifest, LocalLibrary } from './worker.ts'
-import { WeFlow } from './weflow.ts'
+import { checkScope, type Conversation, type JobProgress, type Library, type Receipt, type Scope } from '../../shared/studio.ts'
+import { invoke, LocalLibrary } from './worker.ts'
 
 type Update = (state: JobProgress) => void
+type NativeBatch = {
+  written: { id: string; file: string; count: number; issues: number }[]
+  count: number; issues: number; partial: boolean; warnings: string[]
+}
+type IncrementalResult = {
+  file: string; count: number; conversations: number; issues: number
+  added: number; updated: number; unchanged: number; synced: number; archiveDb: string; archiveDir: string
+}
 
 export class ExportSession {
   local: LocalLibrary
   destination: string
   supportsOcr: boolean
-  service?: WeFlow
-  remote: Library = { items: [], warnings: [] }
+  cacheDir?: string
+  native?: Library
   receipts = new Map<string, Receipt>()
   job?: AbortController
 
-  constructor(local: LocalLibrary, directory: string, ocr: boolean) {
+  constructor(local: LocalLibrary, directory: string, ocr: boolean, cacheDir?: string) {
     this.local = local
     this.destination = directory
     this.supportsOcr = ocr
+    this.cacheDir = cacheDir
   }
 
-  async connect(service: WeFlow) {
-    const library = await service.library()
-    this.service = service
-    this.remote = library
+  async readNative() {
+    const library = await this.local.nativeLibrary(this.cacheDir)
+    this.native = library
     return library
   }
 
-  disconnect() {
-    this.remote = { items: [], warnings: [] }
-    this.service = undefined
+  async readNativeCached() {
+    if (!this.cacheDir) return { items: [], warnings: [] }
+    const library = await this.local.nativeCached(this.cacheDir)
+    this.native = library
+    return library
   }
 
   async run(input: Scope, step: Update) {
     if (this.job) throw Error('已有导出任务正在进行。')
-    const live = input.source === 'weflow'
-    const rows = live ? this.remote.items : this.local.list().items
+    const native = input.source === 'native'
+    const rows = native ? this.native?.items ?? [] : this.local.list().items
     const byId = new Map(rows.map(item => [item.id, item]))
     const scope = checkScope(input, new Set(byId.keys()), this.supportsOcr)
-    if (live && (!this.service || !this.remote.formats?.includes(gatewayFormat(scope.format)))) {
-      throw Error('请重新连接 WeFlow，并检查可用的导出格式。')
-    }
+    if (native && !this.native) throw Error('请先读取本机微信会话。')
+    const accountIds = native ? [...new Set(scope.ids.map(id => id.split(':')[1]))] : []
+    if (accountIds.length > 1) throw Error('多个微信账号请分开选择、分别导出；每次只能处理一个账号。')
     const selected = scope.ids.map(id => byId.get(id)!)
     const destination = this.destination
     this.job = new AbortController()
     const { signal } = this.job
     let temp: string | undefined
+
+    const progress = (p: JobProgress) => {
+      const total = p.total || 1
+      const fraction = p.phase === 'messages' ? 0.12 + 0.76 * (p.current || 0) / total
+        : p.phase === 'writing' ? 0.72 : p.phase === 'export' ? 0.08
+        : p.phase === 'insights' ? 0.92 : p.phase === 'finish' ? 0.99 : undefined
+      step({ ...p, fraction })
+    }
+
     try {
       await mkdir(destination, { recursive: true })
       temp = await mkdtemp(join(destination, '.studio-'))
+
+      // Default native path: keep one SQLite warehouse and rewrite the same readable
+      // file.  The timestamped-copy path below remains an explicit full-export option.
+      if (native && scope.incremental !== false) {
+        const archiveBase = join(destination, '微信增量归档')
+        const report: Receipt = {
+          id: randomUUID(), folder: '', count: 0, sessions: 0, files: 0, issues: 0,
+          partial: false, format: scope.format, time: Date.now(), warnings: [], incremental: true
+        }
+        const result = await invoke<IncrementalResult>(this.local.worker, {
+          action: 'native-incremental', ids: scope.ids, archiveDir: archiveBase, work: join(temp, 'native-work'),
+          cacheDir: this.cacheDir, scope: { ...scope, ids: undefined, incremental: undefined }
+        }, signal, progress)
+        report.count = result.count
+        report.issues = result.issues
+        report.sessions = result.conversations
+        report.added = result.added
+        report.updated = result.updated
+        report.unchanged = result.unchanged
+        report.main = result.file
+        report.archiveDb = result.archiveDb
+        report.folder = result.archiveDir
+        report.files = (await readdir(result.archiveDir, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).length
+        report.time = Date.now()
+        this.remember(report)
+        step({ phase: 'finish', fraction: 1, count: report.count })
+        return report
+      }
+
       const output = join(temp, 'result')
       await mkdir(output)
       const report: Receipt = {
         id: randomUUID(), folder: '', count: 0, sessions: 0, files: 0,
         issues: 0, partial: false, format: scope.format, time: Date.now(), warnings: []
       }
-      const convert = async (library: LocalLibrary, conversations: Conversation[], offset: number) => {
+      const convert = async (conversations: Conversation[]) => {
         for (const [index, item] of conversations.entries()) {
           signal.throwIfAborted()
-          const file = library.files.get(item.id)!
-          const multi = selected.length > 1 || conversations.length > 1 || offset > 0
-          const dir = multi ? join(output, String(index + offset + 1).padStart(3, '0') + '-' + chatExportBaseName(item.name)) : output
+          const file = this.local.files.get(item.id)!
+          const multi = selected.length > 1 || conversations.length > 1
+          const dir = multi ? join(output, String(index + 1).padStart(3, '0') + '-' + chatExportBaseName(item.name)) : output
           try {
-            const written = await library.convert(file, scope, dir, signal, p => {
+            const written = await this.local.convert(file, scope, dir, signal, p => {
               const n = (p.current || 0) / (p.total || 1)
               const scale = scope.insights ? 0.7 : 0.98
               const fraction = p.phase === 'insights' ? scale + n * 0.29 : n * scale
-              step({ ...p, fraction: (index + offset + fraction) / selected.length,
-                detail: item.name, count: report.count })
+              step({ ...p, fraction: (index + fraction) / selected.length, detail: item.name, count: report.count })
             })
             report.count += written.count
             report.issues += written.issues
@@ -89,59 +134,28 @@ export class ExportSession {
         }
       }
 
-      if (!live) {
-        await convert(this.local, selected, 0)
+      if (native) {
+        const result = await invoke<NativeBatch>(this.local.worker, {
+          action: 'native-export', ids: scope.ids, out: output, work: join(temp, 'native-work'),
+          cacheDir: this.cacheDir, scope: { ...scope, ids: undefined, incremental: undefined }
+        }, signal, p => {
+          step({ ...p, fraction: p.phase === 'messages' ? 0.12 + 0.76 * (p.current || 0) / (p.total || 1) : undefined,
+            count: report.count + (p.phase === 'messages' ? p.current || 0 : 0) })
+        })
+        report.count = result.count
+        report.issues = result.issues
+        report.sessions = result.written.length
+        report.partial = result.partial
+        report.warnings.push(...result.warnings)
+        if (selected.length === 1 && result.written[0]?.file) report.main = result.written[0].file
       } else {
-        const requiresArchive = scope.format === 'html' || scope.format === 'csv'
-        // The integration service accepts a maximum of 100 conversation IDs per task.
-        for (let offset = 0; offset < selected.length; offset += 100) {
-          signal.throwIfAborted()
-          const ids = scope.ids.slice(offset, offset + 100)
-          const batch = '批次-' + String(1 + offset / 100).padStart(2, '0')
-          const download = requiresArchive ? join(temp, batch) : selected.length > 100 ? join(output, batch) : output
-          const result = await this.service!.export({ ...scope, ids }, download, signal, p => step({
-            ...p, detail: selected.length > 100 ? batch : undefined,
-            count: report.count + (p.count || 0)
-          }))
-          report.partial ||= result.partial
-          if (result.partial) report.warnings.push('WeFlow 仅完成了部分内容，请核对媒体附件和原任务。')
-          if (requiresArchive) {
-            const library = new LocalLibrary(this.local.worker)
-            const json = result.paths.filter(path => extname(path).toLowerCase() === '.json' &&
-              !isManifest(path) &&
-              !relative(download, path).split(/[\\/]/).slice(0, -1).includes('media'))
-            const list = await library.add(json)
-            if (!list.items.length) throw Error('未收到可读取的 ChatLab 消息文件，请查看 WeFlow 任务。')
-            if (list.warnings.length) {
-              report.partial = true
-              report.warnings.push(...list.warnings)
-            }
-            if (list.items.length < ids.length) {
-              report.partial = true
-              report.warnings.push('部分会话没有可读取的消息文件。')
-            }
-            const before = report.issues
-            await convert(library, list.items, offset)
-            report.issues = Math.max(report.issues, before + (result.progress?.mediaFailed || 0))
-          } else {
-            report.issues += result.progress?.mediaFailed || 0
-            report.count += result.progress?.messages || 0
-            report.sessions += ids.length
-            const ext = CHAT_EXPORT_OFFERED_FORMATS.find(f => f.id === gatewayFormat(scope.format))?.extension
-            const main = result.paths.find(path => extname(path).toLowerCase() === '.' + ext && !isManifest(path) &&
-              !relative(download, path).split(/[\\/]/).slice(0, -1).includes('media'))
-            if (selected.length === 1 && main && ['html', 'xlsx', 'txt', 'md', 'json', 'csv'].includes(ext || '')) {
-              report.main = relative(output, main)
-            }
-          }
-        }
+        await convert(selected)
       }
       if (!report.sessions) throw Error(report.warnings[0] || '没有符合条件的聊天记录。')
       step({ phase: 'finish', fraction: 1, count: report.count })
       const files = (await readdir(output, { recursive: true, withFileTypes: true })).filter(f => f.isFile())
       report.files = files.length
-      // Count the actual output files, not image-message placeholders or the server's aggregate media count.
-      if (scope.media.includes('image')) {
+      if (!native && scope.media.includes('image')) {
         report.imageFiles = files.filter(f => /\.(?:jpe?g|png|gif|bmp|webp|heic|heif|avif|tiff?)$/i.test(f.name)).length
       }
       if (!report.files) throw Error('未生成文件，请核对选中的会话和时间。')
@@ -157,8 +171,7 @@ export class ExportSession {
       await rename(output, folder)
       report.folder = folder
       report.time = Date.now()
-      this.receipts.set(report.id, report)
-      if (this.receipts.size > 50) this.receipts.delete(this.receipts.keys().next().value!)
+      this.remember(report)
       return report
     } finally {
       try {
@@ -168,5 +181,10 @@ export class ExportSession {
         }
       } finally { this.job = undefined }
     }
+  }
+
+  private remember(report: Receipt) {
+    this.receipts.set(report.id, report)
+    if (this.receipts.size > 50) this.receipts.delete(this.receipts.keys().next().value!)
   }
 }

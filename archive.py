@@ -145,12 +145,12 @@ def forwarded_text(row):
 
 def table_rows(rows):
     yield ["时间", "发送人", "账号", "消息", "链接", "图片与表情", "语音", "视频", "文件", "转写及备注",
-           "消息 ID", "回复的消息 ID", "合并转发"]
+           "消息 ID", "回复的消息 ID", "合并转发", "会话"]
     for r in rows:
         yield [r["time"].replace("T", " "), r["name"], r["sender"], r["body"],
                "\n".join(r["links"]), *["\n".join(media_paths(r, kind))
-                                        for kind in ("img", "audio", "video", "file")], r["note"],
-               r["message_id"], r["reply_id"], forwarded_text(r)]
+                                         for kind in ("img", "audio", "video", "file")], r["note"],
+               r["message_id"], r["reply_id"], forwarded_text(r), r.get("conversation", "")]
 
 
 def write_excel(tmp, rows):
@@ -159,7 +159,7 @@ def write_excel(tmp, rows):
         sheet = book.add_worksheet("聊天记录")
         heading = book.add_format({"bold": True, "bg_color": "#166648", "font_color": "#FFFFFF", "valign": "vcenter"})
         cell = book.add_format({"valign": "top", "text_wrap": True})
-        for col, width in enumerate([22, 19, 21, 58, 32, 26, 26, 26, 26, 35, 26, 26, 48]):
+        for col, width in enumerate([22, 19, 21, 58, 32, 26, 26, 26, 26, 35, 26, 26, 48, 24]):
             sheet.set_column(col, col, width)
         sheet.freeze_panes(1, 1)
         sheet.set_row(0, 26)
@@ -167,7 +167,7 @@ def write_excel(tmp, rows):
             for col, value in enumerate(values):
                 if sheet.write_string(index, col, value, cell if index else heading) < 0:
                     raise ValueError("内容超过 Excel 行数或单元格长度上限，请改用 JSON 格式。")
-        sheet.autofilter(0, 0, len(rows), 12)
+        sheet.autofilter(0, 0, len(rows), 13)
 
 
 def write_json(tmp, rows, group, meta):
@@ -182,6 +182,8 @@ def write_json(tmp, rows, group, meta):
             record["type"] = row["type"]
         if row["forwarded"]:
             record["chatRecords"] = row["forwarded"]
+        if row.get("conversation"):
+            record["conversationName"] = row["conversation"]
         messages.append(record)
         for part in row["parts"]:
             if part["file"]:
@@ -220,7 +222,8 @@ def write_messages(out, rows, options, group, meta):
         markdown = options.format == "markdown"
         with tmp.open("w", encoding="utf-8", newline="\n") as stream:
             for r in ordered:
-                header = f'{r["time"].replace("T", " ")} {r["name"]} ({r["sender"]})'
+                where = f'[{r["conversation"]}] ' if r.get("conversation") else ""
+                header = f'{r["time"].replace("T", " ")} {where}{r["name"]} ({r["sender"]})'
                 if markdown:
                     title = re.sub(r"([\\\[\]*_!\x60])", r"\\\1", html.escape(" ".join(header.splitlines())))
                     print("### " + title + "\n", file=stream)
@@ -426,6 +429,8 @@ def build(source, transcribe, manifest=None, *, options=None, output_dir=None, p
         parts = []
         row = dict(name=str(name), sender=person, time=stamp,
                    body=body, links=[u for u in urls if isinstance(u, str) and re.match(r"^https?://", u, re.I)])
+        if m.get("conversationName"):
+            row["conversation"] = str(m["conversationName"])
         for item in attachments.get(index, [{}]):
             raw_path = item.get("relative_path") if item else path
             clean = unquote(str(raw_path or "")).replace("\\", "/")
