@@ -5,6 +5,10 @@
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
+    "studio:dev": "electron-vite dev --config electron.studio.config.ts --entry out-studio/main/studio.js",
+    "studio:build": "electron-vite build --config electron.studio.config.ts",
+    "studio:start": "electron out-studio/main/studio.js",
+    "studio:package": "npm run studio:build && node tools/pack-studio.cjs",
     "dev": "electron-vite dev --watch",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.tests.json",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/main/*.test.ts src/renderer/src/*.test.ts",

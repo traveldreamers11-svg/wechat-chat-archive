@@ -1,36 +1,49 @@
 import subprocess
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-def select(manifest=False):
-    dialog = """
-Add-Type -AssemblyName System.Windows.Forms
-[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-$d = New-Object Windows.Forms.OpenFileDialog
-$d.Title = '选择 WeFlow 导出的 ChatLab JSON'
-$d.Filter = 'ChatLab JSON (*.json)|*.json'
-if ($d.ShowDialog() -eq 'OK') { Write-Output $d.FileName }
-"""
-    if manifest:
-        dialog = dialog.replace("选择 WeFlow 导出的 ChatLab JSON", "可选：选择配套媒体清单，取消可继续导入")
-    return subprocess.check_output(["powershell.exe","-NoProfile","-STA","-Command",dialog],encoding="utf-8").strip()
+from archive import manifest_for
+from desktop import choose_path
 
-if __name__ == "__main__":
-    source = sys.argv[1] if len(sys.argv) > 1 else select()
+REQUIREMENTS = {
+    "faster-whisper": "1.2.1", "silk-python": "0.2.9",
+    "av": "16.0.1", "opencc-python-reimplemented": "0.1.7",
+}
+
+
+def select(manifest=False):
+    return str(choose_path("manifest" if manifest else "source") or "")
+
+
+def voice_ready():
+    try:
+        return all(version(name) == pin for name, pin in REQUIREMENTS.items())
+    except PackageNotFoundError:
+        return False
+
+
+def ensure_voice_dependencies():
+    if not voice_ready():
+        subprocess.check_call([sys.executable, "-m", "pip", "install",
+                               *[f"{name}=={pin}" for name, pin in REQUIREMENTS.items()]])
+
+
+def main(argv):
+    # The embedded WeFlow export-completion handler supplies the message file
+    # and optionally its media manifest. Only a manual launch opens a dialog.
+    source = argv[0] if argv else select()
     if source:
-        from importlib.metadata import version, PackageNotFoundError
-        requirements = {"faster-whisper":"1.2.1", "silk-python":"0.2.9", "av":"16.0.1", "opencc-python-reimplemented":"0.1.7"}
-        try:
-            ready = all(version(name) == pin for name, pin in requirements.items())
-        except PackageNotFoundError:
-            ready = False
-        if not ready:
-            subprocess.check_call([sys.executable,"-m","pip","install",*[name+"=="+pin for name,pin in requirements.items()]])
+        ensure_voice_dependencies()
         args = [sys.executable, "-X", "utf8", str(Path(__file__).with_name("archive.py")), source]
-        if len(sys.argv) > 2:
-            args.append(sys.argv[2])
-        elif len(sys.argv) == 1 and not Path(source).with_name("media-manifest.json").exists():
+        if len(argv) > 1:
+            args.append(argv[1])
+        elif not argv and not manifest_for(Path(source).resolve()):
             manifest = select(manifest=True)
             if manifest:
                 args.append(manifest)
         subprocess.check_call(args)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

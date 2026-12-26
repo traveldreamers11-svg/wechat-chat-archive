@@ -16,6 +16,7 @@
   },
   "exclude": ["src/**/*.test.ts"],
   "include": [
+    "electron.studio.config.ts",
     "electron.vite.config.ts",
     "src/main/**/*.ts",
     "src/preload/**/*.ts",

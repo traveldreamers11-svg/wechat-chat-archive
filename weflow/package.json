@@ -3,6 +3,10 @@
   "private": true,
   "packageManager": "pnpm@11.5.2",
   "scripts": {
+    "studio:dev": "npm --prefix apps/desktop run studio:dev",
+    "studio:build": "npm --prefix apps/desktop run studio:build",
+    "studio:start": "npm --prefix apps/desktop run studio:start",
+    "studio:package": "npm --prefix apps/desktop run studio:package",
     "dev": "node tools/lite-desktop.mjs dev",
     "test": "npm --prefix apps/desktop test",
     "cache:status": "node tools/dev-cache-maintenance.mjs --report",

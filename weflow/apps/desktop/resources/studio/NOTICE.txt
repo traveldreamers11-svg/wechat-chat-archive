@@ -1,0 +1,11 @@
+聊天导出助手
+基于 hicccc77 / WeFlow (WeFlow-Lite v1.2.1, 03c8078) 与 traveldreamers11-svg / wechat-chat-archive (aa5e039) 二次开发。
+https://github.com/hicccc77/WeFlow/tree/v1.2.1
+另复用 WeFlow 91adcfdb 版本的 jsonlLineReader.ts，用于正确读取消息中的 Unicode 分隔符。
+https://github.com/hicccc77/WeFlow/blob/91adcfdbb24e8e147d8332440b8c6ac899ad2abf/electron/services/export/utils/jsonlLineReader.ts
+https://github.com/traveldreamers11-svg/wechat-chat-archive
+改动包括独立导出窗口、硅胶控件、本机集成客户端、批量文件转换、分类清单与打包配置。
+WeFlow 及其改编部分使用 CC BY-NC-SA 4.0。请保留署名、非商业使用、相同方式共享。
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+许可证全文见 WeFlow-LICENSE.txt。其他依赖分别适用各自的许可证。
+此程序不包含 WeFlow 的私有运行时。WeFlow 会话需使用用户自行授权的本机数据集成服务。

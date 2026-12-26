@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <radialGradient id="jade" cx=".24" cy=".13" r=".9">
+      <stop stop-color="#94f2c3"/><stop offset=".5" stop-color="#46d49c"/><stop offset="1" stop-color="#12ae7d"/>
+    </radialGradient>
+    <radialGradient id="snow" cx=".28" cy=".22" r=".96">
+      <stop stop-color="#fff"/><stop offset=".66" stop-color="#f6f9f6"/><stop offset="1" stop-color="#d9e6e1"/>
+    </radialGradient>
+    <path id="a" d="M2 26Q2 5 26 5c17 0 25 7 25 21S42 47 26 47h-4L11 53c-2 1-4-.2-3-3l2-8q-8-5-8-16"/>
+    <path id="b" d="M23 40c0-11 7-17 20-17 12 0 19 6 19 17 0 5-2 9-6 12l2 6c.5 2-1 3-3 2l-9-4h-3c-13 0-20-6-20-16"/>
+  </defs>
+  <use href="#a" y="2.6" fill="#0a906d"/><use href="#a" fill="url(#jade)"/>
+  <g fill="#fcfff9"><circle cx="13.6" cy="24" r="2.9"/><circle cx="23.2" cy="24" r="2.9"/><circle cx="32.8" cy="24" r="2.9"/></g>
+  <use href="#b" y="2.6" fill="#96b6af"/><use href="#b" fill="url(#snow)"/>
+  <g fill="#21504a"><circle cx="36" cy="38.5" r="2.3"/><circle cx="50" cy="38.5" r="2.3"/></g>
+  <path d="M39 44q4 4.2 8 0" fill="none" stroke="#21504a" stroke-width="2.7" stroke-linecap="round"/>
+</svg>

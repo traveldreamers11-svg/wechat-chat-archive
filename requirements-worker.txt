@@ -1,0 +1,8 @@
+# Python 3.12 x64 on Windows and 3.12 arm64 on macOS
+pyinstaller==6.22.3
+XlsxWriter==3.2.5
+faster-whisper==1.2.1
+silk-python==0.2.9
+av==16.0.1; sys_platform != "darwin"
+av>=15.1.0,<=16.0.1; sys_platform == "darwin"
+opencc-python-reimplemented==0.1.7
