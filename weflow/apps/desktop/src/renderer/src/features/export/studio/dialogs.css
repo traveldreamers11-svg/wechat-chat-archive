@@ -1,16 +1,16 @@
 dialog {
-  --radius: 27px;
+  --radius: 18px;
   padding: 26px 29px 30px;
   width: min(482px,calc(100vw - 28px)); max-width: none;
   max-height: calc(100dvh - 42px);
-  color: var(--ink); background: radial-gradient(ellipse at 14% 2%,var(--surface-light),var(--surface));
-  border-radius: var(--radius); border: 0; overflow-y: auto;
-  box-shadow: inset 1px 2px 4px rgb(var(--light) / .58),0 4px 0 var(--surface-edge), 6px 18px 50px #1222373b;
+  color: var(--ink); background: var(--surface);
+  border-radius: var(--radius); border: 1px solid var(--seam); overflow-y: auto;
+  box-shadow: 0 14px 60px #112b4130;
   font-size: 14px;
 }
 dialog.wide { width: min(580px,calc(100vw - 28px)); }
-dialog[open] { animation: reveal 385ms cubic-bezier(.2,1.28,.4,1); }
-dialog::backdrop { background: #10223360; }
+dialog[open] { animation: reveal 175ms ease-out; }
+dialog::backdrop { background: #10223355; backdrop-filter: blur(5px); }
 .dialog-header,.dialog-actions { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .dialog-header { margin-bottom: 22px; }
 .dialog-header h2 { font-size: 20px; }
@@ -62,8 +62,7 @@ dialog label { font-weight: 600; }
 .result .warnings p { color: var(--warn); }
 .result .error-message { color: var(--error); }
 .result .result-actions { justify-content: flex-end; margin-top: 6px; }
-dialog .key.round:focus-visible { outline: none; box-shadow: var(--shadow),0 0 0 2px var(--focus); }
-.source-note { font-size: 13px; color: var(--quiet); line-height: 1.7; }
+dialog .key.round:focus-visible { outline-color: var(--focus); }
 .diagnostic-actions { margin-top: 6px; gap: 9px; font-size: 12px; line-height: 1.45; }
 .diagnostic-actions span { min-width: 0; }
 .diagnostic-actions button { flex-shrink: 0; }

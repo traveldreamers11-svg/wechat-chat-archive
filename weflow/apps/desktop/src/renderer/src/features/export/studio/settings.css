@@ -1,0 +1,44 @@
+.settings { overflow: auto; }
+.settings-body {
+  flex: 1 0 auto; display: flex; flex-direction: column; justify-content: space-between;
+  padding-top: clamp(16px,2.35vh,28px); gap: clamp(14px,2.1vh,26px);
+}
+.section-title { min-height: 25px; margin-bottom: clamp(6px,1.05vh,12px); gap: 8px; }
+.section-title h3 { font-size: 14px; flex: none; }
+.section-title .minor { min-height: 24px; }
+.source-note { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--quiet); }
+.setting.incremental {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 13px;
+  background: linear-gradient(115deg,var(--pale),var(--reader)); border: 1px solid var(--seam);
+}
+.mode-icon { display: grid; place-content: center; color: var(--jade); width: 38px; height: 38px; background: var(--tint); border-radius: 11px; flex: none; }
+.mode-copy h3 { font-size: 14px; }
+.mode-copy p { margin-top: 3px; font-size: 12px; color: var(--quiet); }
+.segments.modes { margin-left: auto; height: 38px; width: 185px; flex: none; background: color-mix(in srgb,var(--outline) 44%,var(--tray)); }
+.format-grid,.media-grid { display: grid; gap: clamp(9px,1vw,15px); }
+.format-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.media-grid { grid-template-columns: repeat(5,minmax(0,1fr)); }
+.key.option { border-radius: 14px; color: var(--ink); }
+.key.format {
+  height: clamp(73px,10vh,101px); justify-content: flex-start;
+  gap: clamp(7px,.85vw,15px); padding: 0 11px 0 clamp(9px,1.12vw,18px);
+}
+.format-art { width: clamp(32px,3.2vw,44px); }
+.format-art,.media-art { filter: drop-shadow(1px 2px 1px rgb(var(--shade) / .12)); }
+.option-label strong { font-size: 15px; line-height: 1.35; }
+.option-label small { font-size: 12px; color: var(--quiet); font-weight: 400; }
+.option[aria-pressed=true] small { color: var(--jade); }
+.option .tick { position: absolute; top: 8px; right: 8px; width: 15px; height: 15px; border-radius: 50%; }
+.option .tick svg { width: 11px; }
+.key.format:not([aria-pressed=true]) .tick,.media:disabled .tick { display: none; }
+.key.media { height: clamp(78px,11.7vh,115px); gap: 5px; flex-direction: column; font-size: 13px; }
+.media-art { width: clamp(40px,5.9vh,58px); }
+.key.media:disabled { color: var(--quiet); background: var(--reader); }
+.key.media:disabled .media-art { filter: grayscale(.3); opacity: .65; }
+.path {
+  width: 100%; height: 48px; padding: 5px 8px 5px 14px; gap: 12px; text-align: left;
+  background: var(--reader); border-color: var(--seam); color: var(--medium);
+}
+.path bdi { flex: 1; font-size: 13px; }
+.path svg { color: var(--quiet); }
+.path .key { display: inline-grid; place-items: center; height: 31px; padding: 0 15px; border-radius: 8px; }

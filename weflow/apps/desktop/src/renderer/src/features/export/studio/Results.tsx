@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { CircleAlert, CircleCheck, Clock3, Download, FileText, FolderOpen, LoaderCircle, ShieldCheck, Square, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ArrowLeft, ArrowRight, CircleAlert, CircleCheck, Clock3, Download, FileText, FolderOpen, LoaderCircle, ShieldCheck, Square, X } from 'lucide-react'
 import type { Info, Receipt, JobProgress, Scope } from '../../../../../shared/studio'
 import { api, Modal, progressLabel } from './controls'
 import { formatName } from './Settings'
@@ -52,20 +52,17 @@ export function Help({ info, close }: { info: Info; close: () => void }) {
   const cmd = info.platform === 'darwin' ? '⌘' : 'Ctrl'
   return <Modal title="导出指南" large close={close}>
     <div className="guide">
-      <h3>独立直读本机微信</h3>
-      <p>保持电脑微信登录，在「本机微信」点「读取微信会话」。助手只读提取当前微信进程中的数据库密钥，直接解密本机数据库及 WAL 日志；不需要启动其他服务或输入应用凭据。读取后的会话列表、头像和最近消息预览用 Windows DPAPI 加密保存；每次成功读取还会把该账号的数据库密钥单独用 DPAPI 加密保存在本机，用于微信未登录时的离线导出。重新打开助手直接显示缓存，只有手动点「重新读取本机微信」才会刷新当前登录账号。点击会话即可预览最近 30 条消息。</p>
-      <ol>
-        <li>登录电脑微信，确认会话列表已经加载。</li>
-        <li>默认开启「增量同步」：选择会话后，助手把新消息写入固定目录的 SQLite 仓库，并持续重写同一个 HTML/Excel/JSON 文件。重复同步不会重复消息，也不会新建时间目录。多个微信账号按账号标签分开显示、分别导出，每次只处理当前已解锁账号。</li>
-        <li>如需独立快照，关闭「增量同步」再导出；图片、语音等媒体附件目前需在完全导出模式下按密钥可用性处理。</li>
-      </ol>
-      <p>每个账号的增量仓库位于保存位置下的「微信增量归档\账号标识」目录，内含 <b>wechat_archive.sqlite3</b> 与当前格式的输出文件。其他本机工具可分别只读查询；同步日志记录在 sync_runs 表。缓存中的其他账号可预览，切换登录并重新读取后才能导出该账号。</p>
-      <p>账号成功读取一次并保存离线密钥后，标签显示「离线可用」。之后即使退出或切换微信登录，仍可直接选择该账号增量导出文字和结构化记录；若数据库重建导致密钥失效，需要重新登录读取一次。离线密钥缓存保护你的聊天记录访问权，请保持 Windows 账户锁屏和磁盘加密。</p>
-      <h3>从已有文件导出</h3>
-      <p>支持 ChatLab JSON、JSONL、UTF-8 文本和本助手导出的消息 JSON。请保留原目录中的附件和媒体清单。把聊天文件拖进窗口，或按 {cmd} + O 选择文件。点击会话旁的信息按钮可更换附件清单。</p>
-      <h3>筛选与归档</h3>
-      <p>按住 Shift 连选多个会话。「全选」只选中当前筛选结果。按 {cmd} + Enter 开始导出。每次导出都会新建文件夹，请一起保存网页和附件。</p>
-      <p>可搜索网页支持在「高级设置」中生成信息清单。语音模型首次下载和读取公众号文章需要联网。请仅处理你有权使用的记录。</p>
+      <h3>1. 选择会话</h3>
+      <p>点击会话名称查看预览，勾选复选框加入导出名单。预览最多显示最近 30 条消息。已有文件未提供消息预览时，仅显示文件信息。</p>
+      <p>按住 Shift 连选多个会话。「全选」只作用于当前筛选结果。点击「下一步」查看名单并设置导出选项。</p>
+      <h3>2. 导出设置</h3>
+      <p>核对名单、格式和保存位置。点击「上一步」可以继续选择。按 {cmd} + Enter 在第一步进入设置，在第二步开始导出。</p>
+      <p>增量同步在同一目录更新全量历史记录，媒体仅保留占位。独立快照每次创建新文件夹，可选择时间和附件。请将网页与附件一起保存。</p>
+      <h3>已有文件</h3>
+      <p>拖入 ChatLab JSON、JSONL、UTF-8 文本，或按 {cmd} + O 选择文件。保留原目录中的附件和媒体清单。点击会话旁的信息按钮可更换清单。</p>
+      <h3>隐私与存储</h3>
+      <p>本机微信模式会读取并在本机加密缓存数据库密钥、会话列表、头像和预览。账号之间的缓存相互独立。仅预览缓存的账号无法导出。</p>
+      <p>导出文件与增量归档数据库均为明文，请妥善保管。首次下载语音模型、读取公众号文章需要联网。请仅处理你有权使用的记录。</p>
       <div className="split credits">
         <span>聊天导出助手 {info.version}</span>
         <span>本机独立直读 · 归档组件基于 WeFlow-Lite（CC BY-NC-SA 4.0）</span>
@@ -77,11 +74,26 @@ export function Help({ info, close }: { info: Info; close: () => void }) {
 type FooterProps = {
   scope: Scope; ready: boolean; start: () => void; progress: JobProgress | null; cancel: () => void
   cancelling: boolean; result: Receipt | null; dismiss: () => void; showHistory: () => void
-  openFolder: () => void; loading: boolean; shortcut: string
+  openFolder: () => void; loading: string; shortcut: string
+  configuring: boolean; next: () => void; back: () => void
+}
+
+function Waiting({ label }: { label: string }) {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const timer = window.setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <div className="waiting" role="status">
+    <LoaderCircle className="spin" size={21}/><b>{label}</b>
+    <span aria-live="off">已用时 {Math.floor(elapsed / 60)}:{String(elapsed % 60).padStart(2, '0')}</span>
+  </div>
 }
 
 export function Footer(props: FooterProps) {
   const { scope, ready, start, progress, cancel, cancelling, result, dismiss, showHistory, openFolder, loading, shortcut } = props
+  const { configuring, next, back } = props
   const needsReview = result && (result.partial || result.issues > 0)
   return <footer className="bottom-bar">
     {progress ? <>
@@ -91,7 +103,7 @@ export function Footer(props: FooterProps) {
         <progress aria-label="导出进度" value={progress.fraction} max={1}/>
       </div>
       <button className="key plain" disabled={cancelling} onClick={cancel}><Square size={16}/>取消导出</button>
-    </> : result ? <>
+    </> : loading ? <Waiting label={loading}/> : result ? <>
       <div className={'done' + (needsReview ? ' attention' : '')} role="status">
         {needsReview ? <CircleAlert/> : <CircleCheck/>}
         <span><b>{result.partial ? '部分完成' : result.issues ? '已导出，有内容需核对' : result.incremental ? '增量同步完成' : '导出完成'}</b>
@@ -105,17 +117,27 @@ export function Footer(props: FooterProps) {
       </div>
     </> : <>
       <div className="safety">
-        <ShieldCheck size={18}/>{scope.articles ? '已开启联网读取文章' : scope.transcribe ? '已开启语音转写' : '聊天记录在本机处理'}
+        <ShieldCheck size={17}/>{configuring && scope.articles ? '已开启联网读取文章' : configuring && scope.transcribe ? '已开启语音转写' : '聊天记录在本机处理'}
       </div>
       <div className="summary" aria-live="polite">
         <span>已选 <strong>{amount(scope.ids.length)}</strong> 个会话</span>
-        <span>{formatName(scope.format)}</span>
-        <span>{scope.media.length ? scope.media.length + ' 类附件' : '不含附件'}</span>
+        {configuring && <>
+          <span>{formatName(scope.format)}</span>
+          <span>{scope.media.length ? scope.media.length + ' 类附件' : '不含附件'}</span>
+        </>}
       </div>
-      <button className="key primary export" disabled={!ready || loading} onClick={start} title={ready ? shortcut : '请先选择会话'}>
-        {loading ? <LoaderCircle className="spin" size={20}/> : <Download size={21} strokeWidth={2.4}/>}
-        {loading ? '正在读取' : '开始导出'}
-      </button>
+      {configuring ? <>
+        <button className="key plain back" onClick={back}><ArrowLeft size={17}/>上一步</button>
+        {/* The previous step's button occupies this same spot. Ignore a trailing double-click. */}
+        <button className="key primary export" disabled={!ready} onClick={event => {
+          if (event.detail <= 1) start()
+        }} title={shortcut}>
+          <Download size={18} strokeWidth={2.3}/>开始导出
+        </button>
+      </> : <button className="key primary next" disabled={!scope.ids.length} onClick={next}
+        title={scope.ids.length ? shortcut : '请先勾选要导出的会话'}>
+        下一步<ArrowRight size={18} strokeWidth={2.3}/>
+      </button>}
     </>}
   </footer>
 }

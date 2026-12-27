@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { CalendarDays, ChevronDown, FolderOpen, SlidersHorizontal } from 'lucide-react'
+import { CalendarDays, ChevronDown, FolderOpen, Layers, LockKeyhole, SlidersHorizontal } from 'lucide-react'
 import { MORE_FORMATS, LOCAL_FORMATS, type Format, type Info, type Scope } from '../../../../../shared/studio'
 import {
   EXPORT_RANGE_PRESETS, EXPORT_MEDIA_KIND_LABELS, EXPORT_MEDIA_KIND_ORDER, exportRangePresetStart, type ExportRangePreset
@@ -91,28 +91,26 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
     </div>
     <div className="settings-body">
       {scope.source === 'native' && <div className="setting incremental">
-        <div className="split section-title">
+        <span className="mode-icon"><Layers size={21}/></span>
+        <div className="mode-copy">
           <h3>写入方式</h3>
-          <label className="setting-toggle">
-            <input type="checkbox" role="switch" aria-label="增量同步" checked={incremental}
-              onChange={event => change({ incremental: event.target.checked })}/>
-            {incremental ? '增量同步' : '独立快照'}
-          </label>
+          <p>{incremental ? '在同一份归档中更新新增和修改的消息。' : '每次新建文件夹，单独保存本次导出。'}</p>
         </div>
-        <p className="fineprint">{incremental
-          ? '推荐且默认开启。在「保存位置\\微信增量归档」维护同一个 SQLite 仓库，并原位更新同一个输出文件；重复同步只补新增和变化消息。'
-          : '关闭后每次导出会新建时间目录和独立文件，可继续使用图片等媒体附件选项。'}</p>
+        <div className="segments modes" role="group" aria-label="写入方式">
+          <button aria-pressed={incremental} onClick={() => change({ incremental: true })}>增量同步</button>
+          <button aria-pressed={!incremental} onClick={() => change({ incremental: false })}>独立快照</button>
+        </div>
       </div>}
       <div className="setting range">
         <div className="split section-title">
           <h3>时间范围</h3>
-          {incremental && <span className="source-note">增量模式始终补全所选会话历史</span>}
+          {incremental && <span className="source-note"><LockKeyhole size={13}/>增量同步包含全部历史消息</span>}
           {noDate && range.preset !== 'all' && !custom && <span className="source-note">无时间的消息将被跳过</span>}
-          {custom && <button className="minor" onClick={() => setModal('dates')}>{label}</button>}
+          {!incremental && custom && <button className="minor" onClick={() => setModal('dates')}>{label}</button>}
         </div>
         <div className="segments presets" role="group" aria-label="时间范围">
           {EXPORT_RANGE_PRESETS.map(item =>
-            <button key={item.id} disabled={incremental} aria-pressed={item.id === range.preset} onClick={() => {
+            <button key={item.id} disabled={incremental} aria-pressed={item.id === (incremental ? 'all' : range.preset)} onClick={() => {
               if (item.id === 'custom') setModal('dates')
               else setRange({ ...range, preset: item.id })
             }}>{item.id === 'custom' && <CalendarDays size={16}/>}{item.label}</button>)}
@@ -137,7 +135,7 @@ export function Settings({ textOnly, noDate, scope, info, range, setRange, chang
       <div className="setting">
         <div className="split section-title">
           <h3>媒体附件</h3>
-          {textOnly ? <span className="source-note">{incremental ? '增量模式先维护文字与占位' : '纯文字会话不含附件'}</span> : <button className="minor" onClick={() => setMedia(all ? [] : [...EXPORT_MEDIA_KIND_ORDER])}>{all ? '清空附件' : '全选附件'}</button>}
+          {textOnly ? <span className="source-note"><LockKeyhole size={13}/>{incremental ? '增量同步仅保留附件占位' : '纯文字会话不含附件'}</span> : <button className="minor" onClick={() => setMedia(all ? [] : [...EXPORT_MEDIA_KIND_ORDER])}>{all ? '清空附件' : '全选附件'}</button>}
         </div>
         <div className="media-grid" role="group" aria-label="媒体附件">
           {EXPORT_MEDIA_KIND_ORDER.map(kind => {
